@@ -82,7 +82,7 @@ const DT=new Set("반송동 석우동 능동 청계동 영천동 오산동 방�
 /* ───────── 저장 ───────── */
 const LS="aptFinder_v1";
 const DEF={tab:"calc",key:"",c:{target:"",cash:"",keep:"",sell:"",debt:"",tax:"",etc:"500",income:"",other:"",rate:"4.2",years:"30",type:"1",area:"reg",home:"none",size:"small"},
- s:{regions:[],months:12,size:"84",budget:"",age:"0",min:"1"},fav:[],ck:{}};
+ s:{regions:[],months:12,size:"84",budget:"",age:"0",min:"1",lead:"all",top:"1"},fav:[],ck:{}};
 let S=structuredClone?structuredClone(DEF):JSON.parse(JSON.stringify(DEF));
 try{const o=JSON.parse(localStorage.getItem(LS)||"{}");S={...S,...o,c:{...DEF.c,...o.c},s:{...DEF.s,...o.s}}}catch(e){}
 function save(){try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){alert("저장 공간이 부족해 저장하지 못했어요.")}}
@@ -161,6 +161,11 @@ function group(rows,size){
   const price=median(b.slice(0,3).map(r=>r.p)),hiR=b.reduce((x,y)=>y.p>x.p?y:x),loR=b.reduce((x,y)=>y.p<x.p?y:x);
   out.push({id,c:a[0].c,d:a[0].d,n:a[0].n,a:a[0].a,b:a[0].b,price,last:a[0],hi:hiR,lo:loR,cnt:a.filter(r=>r.t>=y1).length,list:a})}
  return out}
+/* 대장 = 같은 동에서 고른 평수의 최근 가격이 가장 높은 단지 (한 단지는 한 번만) */
+function leaders(g,top){
+ const by=new Map,out=[];
+ for(const x of [...g].sort((a,b)=>b.price-a.price)){const k=x.c+"|"+x.d,l=by.get(k)||by.set(k,[]).get(k);if(l.length<top&&!l.some(y=>y.n===x.n)){l.push(x);x.rank=l.length;out.push(x)}}
+ return out}
 function score(g,bud){
  const r=g.price/bud,age=g.b?new Date().getFullYear()-g.b:99,pos=g.price/g.hi.p,rec=g.last.t>=agoYmd(90);
  const s1=r>1?20:r>=.9?35:r>=.8?28:r>=.7?18:8,s2=age<=5?20:age<=10?17:age<=20?12:age<=30?7:4,s3=Math.min(20,Math.round(g.cnt/12*20)),s4=pos<=.85?15:pos<=.95?11:6,s5=rec?10:3;
@@ -218,25 +223,28 @@ function targetOut(row){
 let DATA=null,shown=20;
 const sig=()=>S.s.regions.slice().sort().join()+"/"+S.s.months;
 function drawSearch(){
- const s=S.s,rec=S.tab==="rec",sel=(id,l,o)=>`<div><label for="${id}">${l}</label><select id="${id}">${o.map(([v,n])=>`<option value="${v}"${String(s[id.slice(2)])===String(v)?" selected":""}>${n}</option>`).join("")}</select></div>`;
- $("#search").innerHTML=`<div class="card"><h2>${rec?"내 예산에 맞는 단지 찾기":"동네에서 가장 비싼 단지 보기"}</h2>
- ${rec?`<label for="s_budget">예산</label><div class="unit"><input id="s_budget" inputmode="decimal" value="${esc(s.budget)}" placeholder="예: 100000 (10억)"><i>만원</i></div><div class="sub" id="bTxt"></div>`:""}
+ const s=S.s,rec=S.tab==="rec",fit=!rec&&s.lead==="fit",sel=(id,l,o)=>`<div><label for="${id}">${l}</label><select id="${id}">${o.map(([v,n])=>`<option value="${v}"${String(s[id.slice(2)])===String(v)?" selected":""}>${n}</option>`).join("")}</select></div>`;
+ $("#search").innerHTML=`<div class="card"><h2>${rec?"내 예산에 맞는 단지 찾기":"동네 대장 단지 보기"}</h2>
+ ${rec?"":`<div class="chips"><button class="chip" data-lead="all" aria-pressed="${!fit}">비싼 순서 전체</button><button class="chip" data-lead="fit" aria-pressed="${fit}">내 예산에 맞는 대장만</button></div>${fit?`<p class="sub" style="margin:8px 0 0">대장은 같은 동에서 고른 평수의 최근 거래 가격이 가장 높은 단지예요.</p>`:""}`}
+ ${rec||fit?`<label for="s_budget">예산</label><div class="unit"><input id="s_budget" inputmode="decimal" value="${esc(s.budget)}" placeholder="예: 100000 (10억)"><i>만원</i></div><div class="sub" id="bTxt"></div>`:""}
  <label for="addR">지역 (5곳까지)</label><select id="addR"><option value="">지역 고르기</option>${GROUPS.map(([g,cs])=>`<optgroup label="${g}">${cs.filter(c=>!s.regions.includes(c)).map(c=>`<option value="${c}">${REGIONS[c].name}</option>`).join("")}</optgroup>`).join("")}</select>
  <div class="chips" style="margin-top:8px">${s.regions.map(c=>`<button class="chip" aria-pressed="true" data-rm="${c}" aria-label="${REGIONS[c].name} 빼기">${REGIONS[c].name} ✕</button>`).join("")}</div>
  <div class="two">${sel("s_size","전용면적",Object.entries(SIZES).map(([k,v])=>[k,v[0]]))}${sel("s_months","거래 기간",[[12,"최근 1년"],[36,"최근 3년"],[60,"최근 5년"],[120,"최근 10년"]])}</div>
  <div class="two">${sel("s_age","지은 지",[["0","상관없음"],["5","5년 이내"],["10","10년 이내"],["20","20년 이내"],["30","30년 이내"]])}${sel("s_min","1년 거래 수",[["1","1건 이상"],["3","3건 이상"],["6","6건 이상"],["12","12건 이상"]])}</div>
+ ${fit?sel("s_top","대장 기준",[["1","동마다 1등만"],["3","동마다 3등까지"]]):""}
  <button class="pri" id="go" style="margin-top:14px">찾기</button><div id="prog" role="status" class="sub" style="margin-top:8px"></div></div><div id="res"></div>`;
  const bt=()=>{if($("#bTxt"))$("#bTxt").textContent=num(s.budget)?won(num(s.budget)):""};bt();
- if(rec)$("#s_budget").oninput=e=>{s.budget=e.target.value;save();bt();results()};
+ $$("[data-lead]").forEach(b=>b.onclick=()=>{s.lead=b.dataset.lead;if(s.lead==="fit"&&!num(s.budget)){const m=maxPrice(S.c);if(m)s.budget=String(m)}shown=20;save();drawSearch()});
+ if(rec||fit)$("#s_budget").oninput=e=>{s.budget=e.target.value;save();bt();results()};
  $("#addR").onchange=e=>{if(!e.target.value)return;if(s.regions.length>=5){alert("지역은 5곳까지 고를 수 있어요.");e.target.value="";return}s.regions.push(e.target.value);save();drawSearch()};
  $$("[data-rm]").forEach(b=>b.onclick=()=>{s.regions=s.regions.filter(c=>c!==b.dataset.rm);save();drawSearch()});
- ["size","months","age","min"].forEach(k=>$("#s_"+k).onchange=e=>{s[k]=k==="months"?+e.target.value:e.target.value;shown=20;save();results()});
+ ["size","months","age","min",...(fit?["top"]:[])].forEach(k=>$("#s_"+k).onchange=e=>{s[k]=k==="months"?+e.target.value:e.target.value;shown=20;save();results()});
  $("#go").onclick=()=>run(false);results()}
 async function run(force){
  const pr=$("#prog"),go=$("#go");
  if(!S.key){drawKey();$("#key").hidden=false;scrollTo(0,0);$("#kMsg").innerHTML='<div class="msg">먼저 인증키를 넣어주세요. 한 번만 하면 돼요.</div>';return}
  if(!S.s.regions.length){pr.textContent="지역을 하나 이상 골라주세요.";return}
- if(S.tab==="rec"&&!num(S.s.budget)){pr.textContent="예산을 적어주세요. 예산 계산 칸에서 바로 가져올 수도 있어요.";return}
+ if((S.tab==="rec"||S.s.lead==="fit")&&!num(S.s.budget)){pr.textContent="예산을 적어주세요. 예산 계산 칸에서 바로 가져올 수도 있어요.";return}
  go.disabled=true;const sg=sig(),set=t=>{const e=$("#prog");if(e)e.textContent=t};set("불러오는 중…");
  try{const rows=await load([...S.s.regions],S.s.months,force,(a,b)=>set(`실거래 불러오는 중… ${a}/${b}`));DATA={sg,rows,at:new Date()};shown=20;set("");results()}
  catch(e){set("");const r=$("#res");if(r)r.innerHTML=`<div class="msg r">${esc(e.message||"문제가 생겼어요.")}</div>`}
@@ -246,17 +254,21 @@ const isFav=id=>S.fav.some(f=>f.id===id);
 function results(){
  const el=$("#res");if(!el)return;if(!DATA){el.innerHTML="";return}
  if(DATA.sg!==sig()){el.innerHTML='<div class="msg">지역이나 기간을 바꿨어요. "찾기"를 다시 눌러주세요.</div>';return}
- const s=S.s,rec=S.tab==="rec",bud=num(s.budget),yr=new Date().getFullYear();
- let g=group(DATA.rows,s.size).filter(x=>x.cnt>=+s.min&&(s.age==="0"||(x.b&&yr-x.b<=+s.age)));
+ const s=S.s,rec=S.tab==="rec",fit=!rec&&s.lead==="fit",bud=num(s.budget),yr=new Date().getFullYear();
+ let g=group(DATA.rows,s.size).filter(x=>x.cnt>=+s.min),note="";
+ if(fit){if(!bud){el.innerHTML='<div class="msg">예산을 적으면 바로 골라드려요.</div>';return}g=leaders(g,+s.top)}
+ g=g.filter(x=>s.age==="0"||(x.b&&yr-x.b<=+s.age));
+ if(fit){const tot=g.length,near=g.filter(x=>x.price>bud*1.03).sort((a,b)=>a.price-b.price).slice(0,3);g=g.filter(x=>x.price<=bud*1.03);
+  note=`<div class="card"><b>대장 단지 ${tot}곳 중 ${g.length}곳이 예산에 맞아요.</b>${near.length?`<p class="sub" style="margin:8px 0 0">예산을 넘는 대장 중 가장 가까운 곳</p>${near.map(x=>`<div class="row"><span>${esc(x.n)}<small>${esc(REGIONS[x.c].name)} ${esc(x.d)} · ${won(x.price)}</small></span><b>${won(x.price-bud)} 부족</b></div>`).join("")}`:""}${["all","big"].includes(s.size)?'<p class="sub">큰 평수가 대장으로 뽑히기 쉬워요. 전용면적을 하나로 고르면 더 정확해요.</p>':""}</div>`}
  if(rec){if(!bud){el.innerHTML="";return}g=g.filter(x=>x.price<=bud*1.03&&x.price>=bud*.6);g.forEach(x=>x.sc=score(x,bud));g.sort((a,b)=>b.sc.s-a.sc.s||b.price-a.price)}else g.sort((a,b)=>b.price-a.price);
  const per=s.months/12+"년";
- el.innerHTML=`<div class="top" style="margin:4px 0 10px;align-items:center"><span class="sub">단지 ${g.length}곳 · 거래 ${DATA.rows.length.toLocaleString()}건에서 찾음</span><button id="ref">새로 받기</button></div>`
- +(g.length?"":`<div class="card"><b>조건에 맞는 단지가 없어요.</b><p class="sub">전용면적을 "전체"로 바꾸거나, 지은 지·거래 수 조건을 풀어보세요.</p></div>`)
+ el.innerHTML=`<div class="top" style="margin:4px 0 10px;align-items:center"><span class="sub">단지 ${g.length}곳 · 거래 ${DATA.rows.length.toLocaleString()}건에서 찾음</span><button id="ref">새로 받기</button></div>`+note
+ +(g.length||(fit&&note.includes("부족"))?"":`<div class="card"><b>조건에 맞는 단지가 없어요.</b><p class="sub">전용면적을 "전체"로 바꾸거나, 지은 지·거래 수 조건을 풀어보세요.</p></div>`)
  +g.slice(0,shown).map((x,i)=>{const pos=x.price/x.hi.p,age=x.b?yr-x.b:null;
  return`<article class="card"><div class="top"><div><h3>${i+1}. ${esc(x.n)}</h3><div class="sub">${esc(REGIONS[x.c].name)} ${esc(x.d)} · 전용 ${x.a.toFixed(1)}㎡${x.b?` · ${x.b}년 지음`:""}</div></div>${rec?`<div class="score">${x.sc.s}<small>100점 중</small></div>`:""}</div>
  <div class="big" style="margin-top:8px">${won(x.price)}</div><div class="sub">최근 거래 3건의 가운데 값 · 마지막 거래 ${won(x.last.p)} (${dstr(x.last.t)}, ${esc(x.last.f)}층${x.last.j?", 직거래":""})</div>
  <div class="bar"><span style="width:${Math.min(100,pos*100)}%"></span></div><div class="top sub"><span>${per} 최저 ${won(x.lo.p)}</span><span>최고 ${won(x.hi.p)} (${dstr(x.hi.t).slice(0,7)})</span></div>
- ${rec?`<ul class="why"><li>${x.sc.r>1?`예산보다 ${won(x.price-bud)} 비싸요. 깎아야 해요.`:`예산보다 ${won(bud-x.price)} 싸요.`}</li><li>${age===null?"지은 해를 알 수 없어요.":age<=10?`지은 지 ${age}년, 새집에 가까워요.`:age>=30?`지은 지 ${age}년, 재건축·수리비를 확인하세요.`:`지은 지 ${age}년이에요.`}</li><li>1년 동안 ${x.cnt}건 팔렸어요. ${x.cnt>=12?"사고팔기 쉬운 편이에요.":x.cnt<=3?"거래가 드물어 가격을 믿기 어려워요.":""}</li><li>${pos>=.97?`${per} 최고가와 거의 같아요.`:`${per} 최고가보다 ${Math.round((1-pos)*100)}% 낮아요.`}</li></ul>`:`<div><span class="tag">1년 ${x.cnt}건 거래</span><span class="tag ${pos>=.97?"w":""}">최고가의 ${Math.round(pos*100)}%</span></div>`}
+ ${rec?`<ul class="why"><li>${x.sc.r>1?`예산보다 ${won(x.price-bud)} 비싸요. 깎아야 해요.`:`예산보다 ${won(bud-x.price)} 싸요.`}</li><li>${age===null?"지은 해를 알 수 없어요.":age<=10?`지은 지 ${age}년, 새집에 가까워요.`:age>=30?`지은 지 ${age}년, 재건축·수리비를 확인하세요.`:`지은 지 ${age}년이에요.`}</li><li>1년 동안 ${x.cnt}건 팔렸어요. ${x.cnt>=12?"사고팔기 쉬운 편이에요.":x.cnt<=3?"거래가 드물어 가격을 믿기 어려워요.":""}</li><li>${pos>=.97?`${per} 최고가와 거의 같아요.`:`${per} 최고가보다 ${Math.round((1-pos)*100)}% 낮아요.`}</li></ul>`:`<div>${fit?`<span class="tag">${esc(x.d)} ${x.rank}등</span><span class="tag ${x.price>bud?"w":""}">예산보다 ${won(Math.abs(bud-x.price))} ${x.price>bud?"비쌈":"쌈"}</span>`:""}<span class="tag">1년 ${x.cnt}건 거래</span><span class="tag ${pos>=.97?"w":""}">최고가의 ${Math.round(pos*100)}%</span></div>`}
  <details><summary>거래 내역 보기</summary><table><tr><th>날짜</th><th>층</th><th>가격</th></tr>${x.list.slice(0,20).map(r=>`<tr><td>${dstr(r.t)}${r.j?" 직거래":""}</td><td>${esc(r.f)}</td><td>${won(r.p)}</td></tr>`).join("")}</table></details>
  <div class="acts">${links(x)}<button data-calc="${x.price}" data-big="${x.a>85?1:""}" data-reg="${isReg(x.c)?"reg":"metro"}">돈 계산하기</button><button data-fav="${i}" aria-pressed="${isFav(x.id)}">${isFav(x.id)?"찜 빼기":"찜하기"}</button></div></article>`}).join("")
  +(g.length>shown?'<button class="pri" id="more">더 보기</button>':"")
